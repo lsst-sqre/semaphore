@@ -7,6 +7,30 @@ Find changes for the upcoming release in the project's [changelog.d directory](h
 
 <!-- scriv-insert-here -->
 
+<a id='changelog-3.0.0'></a>
+## 3.0.0 (2026-12-03)
+
+### Backwards-incompatible changes
+
+- Semaphore only accepts broadcast messages from the GitHub repositories listed in the new `SEMAPHORE_GITHUB_REPOS` environment variable, a comma-separated list of `owner/repo` names. `SEMAPHORE_GITHUB_REPOS` must be set to use the GitHub App: if the GitHub App credentials are set but the list is unset or empty, the GitHub App is disabled. Forks are rejected even if they are listed. Pushes from other repositories are acknowledged, ignored, and logged as a warning. At startup, other repositories that the GitHub App can see, and installations on accounts that own no listed repository, are skipped with a warning.
+
+### New features
+
+- After loading broadcasts at startup, Semaphore logs a summary that includes the number of repositories and installations that failed to load (`failed_repo_count` and `failed_installation_count`). It also logs a warning that lists any repository in `SEMAPHORE_GITHUB_REPOS` that no installation of the GitHub App can see, for example because its name is misspelled or the app isn't installed on it.
+
+### Bug fixes
+
+- Semaphore starts even if GitHub fails or can't be reached while it loads broadcasts at startup, for example with a server error, a timeout, an exceeded rate limit or an authentication error, rather than crash-looping. This applies to listing the GitHub App's installations, authorizing an installation, listing its repositories, and reading a repository's broadcasts. Semaphore logs a warning, loads what it can, and retries the rest in the background, waiting longer between attempts up to five minutes. The broadcasts are then served without a restart. Each Semaphore replica retries on its own.
+- A malformed broadcast file, a source repository with no `broadcasts` directory, or a suspended installation of the GitHub App no longer stops Semaphore from starting. A malformed file or a suspended installation is skipped with a warning, and a repository with no `broadcasts` directory is loaded as a repository with no broadcasts.
+- When Semaphore loads broadcasts at startup, it reads every page of the repositories that the GitHub App installation can see, rather than only the first page.
+- Semaphore publishes broadcasts from pushes to a repository's actual default branch, rather than from pushes to a branch named `main`. Pushes to other branches, and pushes that delete a branch, are ignored.
+- A push webhook that GitHub redelivers, or that arrives after a later push, no longer reverts a broadcast to older content or brings back a deleted broadcast. Semaphore now reads every broadcast file that a push adds, changes or removes at the default branch's current head commit, and processes pushes to one repository one at a time.
+- After a force push to a repository's default branch, or the first push after its default branch is changed or renamed, Semaphore reloads all of the repository's broadcasts from the branch's head commit. Before, a broadcast whose file was only in the discarded history was served until Semaphore restarted, and a change of default branch left a second copy of each broadcast that later pushes never updated or removed.
+- A broadcast whose `env` is changed by a push so that it no longer includes Semaphore's Phalanx environment is removed, rather than being served until Semaphore restarts.
+- If GitHub fails or can't be reached while Semaphore processes a push, Semaphore keeps serving the broadcasts it couldn't read and reloads the repository in the background once GitHub recovers, as it does after a failure at startup. Before, the repository's broadcasts stayed out of date until the next push or restart, since GitHub doesn't redeliver failed webhooks on its own. A background reload reads the repository in full from its current default branch, so a broadcast deleted in the meantime stops being served.
+- The GitHub webhook endpoint returns a 401 response for a request with a missing or invalid signature, and a 400 response for a request with an unsupported content type or a payload without an `installation.id`. It logs each of these as a warning. Before, they raised unhandled exceptions, which returned a 500 response and posted a Slack alert.
+- `GET /semaphore/v1/broadcasts` no longer fails with a 500 error when it is called while Semaphore adds or removes broadcasts, for example while it processes a push or reloads a repository in the background.
+
 <a id='changelog-2.0.2'></a>
 ## 2.0.2 (2026-11-19)
 
