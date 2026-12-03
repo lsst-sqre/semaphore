@@ -7,7 +7,7 @@ FROM mcr.microsoft.com/devcontainers/python:3-3.14-trixie
 
 # Install uv. The version should match UV_VERSION in
 # .github/workflows/ci.yaml and the uv image in the top-level Dockerfile.
-COPY --from=ghcr.io/astral-sh/uv:0.13.4 /uv /uvx /usr/local/bin/
+COPY --from=ghcr.io/astral-sh/uv:0.13.12 /uv /uvx /usr/local/bin/
 
 # Install system packages needed by the documentation build (matching the
 # docs job in .github/workflows/ci.yaml).
