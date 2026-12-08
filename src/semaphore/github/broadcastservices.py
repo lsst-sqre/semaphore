@@ -8,7 +8,7 @@ from http import HTTPStatus
 from pathlib import Path
 from typing import Any, Literal, Self
 
-import httpx
+import httpx2
 from gidgethub import BadRequest, GitHubException
 from gidgethub.httpx import GitHubAPI
 from gidgethub.sansio import Event, accept_format
@@ -858,7 +858,7 @@ async def add_file_to_repository(
 
 async def bootstrap_broadcast_repo(
     *,
-    http_client: httpx.AsyncClient,
+    http_client: httpx2.AsyncClient,
     broadcast_repo: BroadcastMessageRepository,
     source_policy: BroadcastSourcePolicy,
     reload_queue: ReloadQueue,
@@ -909,7 +909,7 @@ async def bootstrap_broadcast_repo(
     Parameters
     ----------
     http_client
-        The httpx client.
+        The httpx2 client.
     broadcast_repo
         The broadcast message repository.
     source_policy
@@ -968,7 +968,7 @@ async def bootstrap_broadcast_repo(
 async def _bootstrap_installation(
     installation: dict[str, Any],
     *,
-    http_client: httpx.AsyncClient,
+    http_client: httpx2.AsyncClient,
     broadcast_repo: BroadcastMessageRepository,
     source_policy: BroadcastSourcePolicy,
     reload_queue: ReloadQueue,
@@ -988,7 +988,7 @@ async def _bootstrap_installation(
     installation
         The installation resource from the GitHub v3 API.
     http_client
-        The httpx client.
+        The httpx2 client.
     broadcast_repo
         The broadcast message repository.
     source_policy
@@ -1229,7 +1229,7 @@ class _InstallationLoadResult:
 
 
 async def _list_installation_repos(
-    *, installation_id: str, http_client: httpx.AsyncClient
+    *, installation_id: str, http_client: httpx2.AsyncClient
 ) -> tuple[GitHubAPI, list[dict[str, Any]]]:
     """Authorize a GitHub App installation and list, in full, the
     repositories that it can see.
@@ -1239,7 +1239,7 @@ async def _list_installation_repos(
     installation_id
         ID of the GitHub App installation.
     http_client
-        The httpx client.
+        The httpx2 client.
 
     Returns
     -------
@@ -1319,7 +1319,7 @@ def _filter_allowed_repos(
 async def _load_installation(
     *,
     installation_id: str,
-    http_client: httpx.AsyncClient,
+    http_client: httpx2.AsyncClient,
     broadcast_repo: BroadcastMessageRepository,
     source_policy: BroadcastSourcePolicy,
     reload_queue: ReloadQueue,
@@ -1340,7 +1340,7 @@ async def _load_installation(
     installation_id
         ID of the GitHub App installation.
     http_client
-        The httpx client.
+        The httpx2 client.
     broadcast_repo
         The broadcast message repository.
     source_policy
@@ -1387,7 +1387,7 @@ async def _load_installation(
 async def run_reload_worker(
     *,
     reload_queue: ReloadQueue,
-    http_client: httpx.AsyncClient,
+    http_client: httpx2.AsyncClient,
     broadcast_repo: BroadcastMessageRepository,
     source_policy: BroadcastSourcePolicy,
     repo_locks: RepoLocks,
@@ -1442,7 +1442,7 @@ async def run_reload_worker(
         The queue of repositories and installations whose broadcasts must be
         reloaded.
     http_client
-        The httpx client.
+        The httpx2 client.
     broadcast_repo
         The broadcast message repository.
     source_policy
@@ -1473,7 +1473,7 @@ async def run_reload_worker(
 async def _run_reload_attempt(
     *,
     attempt: int,
-    http_client: httpx.AsyncClient,
+    http_client: httpx2.AsyncClient,
     broadcast_repo: BroadcastMessageRepository,
     source_policy: BroadcastSourcePolicy,
     repo_locks: RepoLocks,
@@ -1494,7 +1494,7 @@ async def _run_reload_attempt(
     attempt
         Number of the attempt since the queue was last empty, starting at 1.
     http_client
-        The httpx client.
+        The httpx2 client.
     broadcast_repo
         The broadcast message repository.
     source_policy
@@ -1566,7 +1566,7 @@ def _iter_retry_delays() -> Iterator[float]:
 async def _retry_installation_listing(
     *,
     attempt: int,
-    http_client: httpx.AsyncClient,
+    http_client: httpx2.AsyncClient,
     source_policy: BroadcastSourcePolicy,
     reload_queue: ReloadQueue,
     logger: BoundLogger,
@@ -1588,7 +1588,7 @@ async def _retry_installation_listing(
         Number of the attempt of `run_reload_worker` since the queue was
         last empty, starting at 1.
     http_client
-        The httpx client.
+        The httpx2 client.
     source_policy
         The policy for which repositories may publish broadcast messages.
     reload_queue
@@ -1635,14 +1635,14 @@ async def _retry_installation_listing(
 
 
 async def _list_installations(
-    *, http_client: httpx.AsyncClient
+    *, http_client: httpx2.AsyncClient
 ) -> list[dict[str, Any]]:
     """List, in full, the installations of the GitHub App.
 
     Parameters
     ----------
     http_client
-        The httpx client.
+        The httpx2 client.
 
     Returns
     -------
@@ -1670,7 +1670,7 @@ async def _retry_installation(
     *,
     entry: QueuedInstallation,
     attempt: int,
-    http_client: httpx.AsyncClient,
+    http_client: httpx2.AsyncClient,
     broadcast_repo: BroadcastMessageRepository,
     source_policy: BroadcastSourcePolicy,
     repo_locks: RepoLocks,
@@ -1688,7 +1688,7 @@ async def _retry_installation(
         Number of the attempt of `run_reload_worker` since the queue was
         last empty, starting at 1.
     http_client
-        The httpx client.
+        The httpx2 client.
     broadcast_repo
         The broadcast message repository.
     source_policy
@@ -1768,7 +1768,7 @@ async def _retry_repo(
     *,
     entry: QueuedRepo,
     attempt: int,
-    http_client: httpx.AsyncClient,
+    http_client: httpx2.AsyncClient,
     broadcast_repo: BroadcastMessageRepository,
     source_policy: BroadcastSourcePolicy,
     repo_locks: RepoLocks,
@@ -1786,7 +1786,7 @@ async def _retry_repo(
         Number of the attempt of `run_reload_worker` since the queue was
         last empty, starting at 1.
     http_client
-        The httpx client.
+        The httpx2 client.
     broadcast_repo
         The broadcast message repository.
     source_policy
@@ -2083,7 +2083,7 @@ def _is_github_failure(error: Exception) -> bool:
     404 response is not a failure: it means that the file or directory does
     not exist.
     """
-    if isinstance(error, httpx.TransportError):
+    if isinstance(error, httpx2.TransportError):
         return True
     return isinstance(error, GitHubException) and not _is_not_found(error)
 

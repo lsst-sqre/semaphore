@@ -7,9 +7,10 @@ import itertools
 from collections.abc import Iterator
 from typing import Any, Literal
 
+import httpx
 import pytest
 from asgi_lifespan import LifespanManager
-from httpx import ASGITransport, AsyncClient, Request
+from httpx2 import ASGITransport, AsyncClient
 from safir.testing.logging import parse_log_tuples
 
 from semaphore import main
@@ -167,7 +168,7 @@ async def get_served_ids() -> list[str]:
     return [b["id"] for b in response.json()]
 
 
-def get_listing_requests(github_mock: GitHubMock) -> list[Request]:
+def get_listing_requests(github_mock: GitHubMock) -> list[httpx.Request]:
     """Return the requests for the listing of `GITHUB_REPO`'s broadcasts
     directory.
     """

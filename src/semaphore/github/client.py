@@ -4,7 +4,7 @@ configuration.
 
 import gidgethub.apps
 from gidgethub.httpx import GitHubAPI
-from httpx import AsyncClient
+from httpx2 import AsyncClient
 
 from ..config import config
 
@@ -29,7 +29,7 @@ def get_app_jwt() -> str:
     Parameters
     ----------
     http_client
-        The httpx client.
+        The httpx2 client.
 
     Returns
     -------
@@ -57,12 +57,12 @@ def get_app_jwt() -> str:
 def create_github_client(
     *, http_client: AsyncClient, oauth_token: str | None = None
 ) -> GitHubAPI:
-    """Create an HTTPx GitHub client.
+    """Create an HTTPX2 GitHub client.
 
     Parameters
     ----------
     http_client
-        The httpx client.
+        The httpx2 client.
     oauth_token
         If set, the client is authenticated with the oauth token (common
         for clients acting as an app installation or on behalf of a user).
@@ -87,7 +87,7 @@ async def create_github_installation_client(
     Parameters
     ----------
     http_client
-        The httpx client.
+        The httpx2 client.
     installation_id
         The installation ID, often obtained from a webhook payload
         (``installation.id`` path), or from the ``id`` key returned by

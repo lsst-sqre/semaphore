@@ -5,10 +5,11 @@ import json
 from collections.abc import AsyncGenerator
 from typing import Any
 
+import httpx
 import pytest
 import pytest_asyncio
 from asgi_lifespan import LifespanManager
-from httpx import ASGITransport, AsyncClient, Request
+from httpx2 import ASGITransport, AsyncClient
 from safir.testing.logging import parse_log_tuples
 
 from semaphore import main
@@ -141,12 +142,12 @@ def get_warnings(caplog: pytest.LogCaptureFixture) -> list[dict[str, Any]]:
     return [log for log in logs if log["severity"] == "warning"]
 
 
-def get_head_requests(github_mock: GitHubMock) -> list[Request]:
+def get_head_requests(github_mock: GitHubMock) -> list[httpx.Request]:
     """Return the requests for the commit that a branch points to."""
     return [r for r in github_mock.get_requests() if "/git/ref/" in r.url.path]
 
 
-def get_contents_requests(github_mock: GitHubMock) -> list[Request]:
+def get_contents_requests(github_mock: GitHubMock) -> list[httpx.Request]:
     """Return the requests for the contents of files."""
     return [
         r for r in github_mock.get_requests() if "/contents/" in r.url.path
