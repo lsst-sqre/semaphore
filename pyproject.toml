@@ -25,8 +25,8 @@ dependencies = [
     "asyncpg",
     "click>8.1.4",
     "fastapi>=0.100",
-    "gidgethub>=5.2.1",
-    "httpx",
+    "gidgethub>=6",
+    "httpx2",
     "markdown-it-py[linkify,plugins]",
     "mdformat",
     "mdformat-gfm",
@@ -35,7 +35,7 @@ dependencies = [
     "python-dateutil",
     "python-multipart",
     "pyyaml",
-    "safir[db]>=15.2.0",
+    "safir[db]>=16.0.0",
     "starlette>=1.0.1",
     "sqlalchemy[asyncio]>=2",
     "structlog",
@@ -58,12 +58,14 @@ build-backend = "setuptools.build_meta"
 dev = [
     "asgi-lifespan",
     "coverage[toml]>=5.0.2",
+    "httpx",
     "pytest",
     "pytest-asyncio",
     "pytest-cov",
-    "pytest-httpx",
+    "pytest-httpx2",
     "pytest-sugar",
     "pytest-xdist[psutil]",
+    "respx",
     "testcontainers[postgres]",
     "uv",
 ]
@@ -143,6 +145,9 @@ warn_required_dynamic_aliases = true
 [tool.pytest.ini_options]
 asyncio_mode = "strict"
 filterwarnings = []
+markers = [
+    "httpx2: implemented by pytest-httpx2 but not registered correctly"
+]
 # The python_files setting is not for test detection (pytest will pick up any
 # test files named *_test.py without this setting) but to enable special
 # assert processing in any non-test supporting files under tests. We

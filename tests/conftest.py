@@ -1,15 +1,15 @@
 """Pytest fixtures."""
 
-from collections.abc import AsyncGenerator
+from collections.abc import AsyncGenerator, Iterator
 from pathlib import Path
 
 import pytest
 import pytest_asyncio
+import respx
 import structlog
 from asgi_lifespan import LifespanManager
 from fastapi import FastAPI
-from httpx import ASGITransport, AsyncClient
-from pytest_httpx import HTTPXMock
+from httpx2 import ASGITransport, AsyncClient
 from safir.database import (
     create_database_engine,
     initialize_database,
@@ -40,6 +40,19 @@ def pytest_addoption(parser: pytest.Parser) -> None:
         default=False,
         help="Overwrite expected test output with current results",
     )
+
+
+def pytest_collection_modifyitems(
+    config: pytest.Config, items: list[pytest.Item]
+) -> None:
+    """Let every test leave routes of the pytest-httpx2 mock uncalled.
+
+    `~tests.support.github.GitHubMock` adds one route that serves every
+    request, which a test that expects no request to GitHub does not call.
+    It checks instead that each response a test mocks is requested.
+    """
+    for item in items:
+        item.add_marker(pytest.mark.httpx2(assert_all_called=False))
 
 
 @pytest_asyncio.fixture
@@ -86,7 +99,7 @@ def broadcast_repo(
 
 @pytest_asyncio.fixture
 async def client(app: FastAPI) -> AsyncGenerator[AsyncClient]:
-    """Return an ``httpx.AsyncClient`` configured to talk to the test app."""
+    """Return an ``httpx2.AsyncClient`` configured to talk to the test app."""
     async with AsyncClient(
         transport=ASGITransport(app), base_url=TEST_BASE_URL
     ) as client:
@@ -137,12 +150,15 @@ async def github_app_client(
 
 
 @pytest.fixture
-def github_mock(httpx_mock: HTTPXMock) -> GitHubMock:
+def github_mock(httpx2_mock: respx.Router) -> Iterator[GitHubMock]:
     """Mock the GitHub API.
 
-    Any request to GitHub that the test does not mock fails the test.
+    Any request to GitHub that the test does not mock fails the test, as
+    does any response the test mocks that is not requested.
     """
-    return GitHubMock(httpx_mock)
+    mock = GitHubMock(httpx2_mock)
+    yield mock
+    mock.assert_all_expected()
 
 
 @pytest.fixture

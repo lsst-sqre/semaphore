@@ -2,7 +2,7 @@
 
 from typing import Annotated
 
-import httpx
+import httpx2
 from fastapi import APIRouter, Depends, Request, Response, status
 from gidgethub import BadRequest, ValidationFailure
 from gidgethub.sansio import Event
@@ -76,7 +76,9 @@ async def post_github_webhook(
     request: Request,
     *,
     logger: Annotated[BoundLogger, Depends(logger_dependency)],
-    http_client: Annotated[httpx.AsyncClient, Depends(http_client_dependency)],
+    http_client: Annotated[
+        httpx2.AsyncClient, Depends(http_client_dependency)
+    ],
     broadcast_repo: Annotated[
         BroadcastMessageRepository, Depends(broadcast_repo_dependency)
     ],

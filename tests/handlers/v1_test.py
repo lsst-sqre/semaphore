@@ -7,7 +7,7 @@ from unittest.mock import ANY
 
 import pytest
 from fastapi.routing import APIRoute
-from httpx import AsyncClient, Response
+from httpx2 import AsyncClient, Response
 from safir.database import create_async_session, datetime_to_db
 from safir.http import PaginationLinkData
 from safir.testing.data import Data

@@ -3,7 +3,7 @@
 import asyncio
 from typing import Any
 
-import httpx
+import httpx2
 from gidgethub.routing import Router
 from gidgethub.sansio import Event
 from structlog.stdlib import BoundLogger
@@ -32,7 +32,7 @@ async def handle_push_event(
     event: Event,
     *,
     broadcast_repo: BroadcastMessageRepository,
-    http_client: httpx.AsyncClient,
+    http_client: httpx2.AsyncClient,
     installation_id: str,
     source_policy: BroadcastSourcePolicy,
     repo_locks: RepoLocks,
@@ -60,7 +60,7 @@ async def handle_push_event(
     broadcast_repo
         The broadcast message repository.
     http_client
-        The httpx client, used to create a GitHub API client authorized as
+        The httpx2 client, used to create a GitHub API client authorized as
         the app installation.
     installation_id
         The ID of the GitHub App installation that sent the event.

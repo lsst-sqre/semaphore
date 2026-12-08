@@ -1,30 +1,38 @@
 """Test utilities for Semaphore's GitHub App integration.
 
 These helpers configure the GitHub App, sign and post webhook events to
-Semaphore, and mock the GitHub REST API with pytest-httpx, including the app
+Semaphore, and mock the GitHub REST API with respx, including the app
 installations, repositories and contents that Semaphore reads at startup and
 the branch heads that it resolves for pushes and reloads.
+
+Semaphore uses HTTPX2, so the clients, responses and exceptions that it sees
+are from ``httpx2``. respx does not natively support HTTPX2 yet: it passes an
+``httpx.Request`` to a mock and requires an ``httpx.Response`` from it, so
+the requests and responses of the mocked GitHub API are from ``httpx``.
 """
 
 import asyncio
+import copy
 import hashlib
 import hmac
 import json
 import zlib
-from collections.abc import Iterable
+from collections.abc import Awaitable, Callable, Iterable
+from dataclasses import dataclass
 from functools import cache
-from typing import Any
+from typing import Any, override
 from uuid import uuid4
 
 import httpx
+import httpx2
 import pytest
+import respx
 from cryptography.hazmat.primitives.asymmetric import rsa
 from cryptography.hazmat.primitives.serialization import (
     Encoding,
     NoEncryption,
     PrivateFormat,
 )
-from pytest_httpx import HTTPXMock
 
 from .config import reload_config
 
@@ -300,8 +308,8 @@ def make_push_payload(
 
 
 async def post_github_webhook(
-    client: httpx.AsyncClient, event: str, payload: dict[str, Any]
-) -> httpx.Response:
+    client: httpx2.AsyncClient, event: str, payload: dict[str, Any]
+) -> httpx2.Response:
     """Post a webhook event to Semaphore, signed as GitHub would sign it.
 
     Parameters
@@ -315,7 +323,7 @@ async def post_github_webhook(
 
     Returns
     -------
-    httpx.Response
+    httpx2.Response
         Semaphore's response.
     """
     body = json.dumps(payload).encode()
@@ -325,14 +333,14 @@ async def post_github_webhook(
 
 
 async def post_github_webhook_body(
-    client: httpx.AsyncClient,
+    client: httpx2.AsyncClient,
     event: str,
     body: bytes,
     *,
     signature: str | bytes | None,
     signature_header: str = "X-Hub-Signature-256",
     content_type: str = "application/json",
-) -> httpx.Response:
+) -> httpx2.Response:
     """Post a webhook request with a given body and signature to Semaphore.
 
     Use this to post a request that GitHub would not send, such as one with
@@ -349,7 +357,7 @@ async def post_github_webhook_body(
     signature
         Value of the signature header, or `None` to send no signature.
         `sign_webhook_body` returns the signature that GitHub would send.
-        Pass `bytes` to send a value that isn't ASCII, which httpx rejects as
+        Pass `bytes` to send a value that isn't ASCII, which HTTPX2 rejects as
         a `str`.
     signature_header
         Name of the signature header. GitHub also sends the deprecated SHA-1
@@ -359,7 +367,7 @@ async def post_github_webhook_body(
 
     Returns
     -------
-    httpx.Response
+    httpx2.Response
         Semaphore's response.
     """
     headers = {
@@ -425,20 +433,266 @@ class HeldResponse:
         await self._released.wait()
 
 
+type _Responder = Callable[[httpx.Request], Awaitable[httpx.Response]]
+"""Make the response of the mocked GitHub API to a request, or raise the
+exception that the request fails with.
+"""
+
+
+@dataclass
+class _MockedResponse:
+    """A response of the mocked GitHub API and the requests it is served to."""
+
+    method: str
+    """HTTP method of the requests."""
+
+    url: httpx.URL
+    """URL of the requests, without query parameters."""
+
+    params: dict[str, str]
+    """Query parameters of the requests."""
+
+    headers: dict[str, str]
+    """Headers that the requests must have, among others."""
+
+    respond: _Responder
+    """Make the response, or raise the exception that the request fails
+    with.
+    """
+
+    is_reusable: bool
+    """Whether the response is served to any number of requests rather than
+    to one.
+    """
+
+    is_optional: bool
+    """Whether the test passes even if the response is not requested."""
+
+    request_count: int = 0
+    """Number of requests the response was served to."""
+
+    def matches(self, request: httpx.Request) -> bool:
+        """Determine whether the response can be served to a request.
+
+        The query parameters of the request must be exactly the expected
+        ones, so a response mocked without query parameters is not served to
+        a request for another page or for a ref.
+        """
+        return (
+            request.method == self.method
+            and request.url.copy_with(query=None) == self.url
+            and dict(request.url.params) == self.params
+            and all(
+                request.headers.get(name) == value
+                for name, value in self.headers.items()
+            )
+        )
+
+    @override
+    def __str__(self) -> str:
+        description = f"{self.method} {self.url}"
+        if self.params:
+            description += f" with {self.params} query parameters"
+        if self.headers:
+            description += f" with {self.headers} headers"
+        return description
+
+
 class GitHubMock:
     """Mock the GitHub REST API as seen by Semaphore's GitHub App.
 
     Requests that no mocked response matches fail the test, as do mocked
-    responses that are never requested.
+    responses that are never requested. Call `assert_all_expected` at the
+    end of the test to check both, as the ``github_mock`` fixture does.
+
+    Unless it is reusable, a mocked response is served to one request. If
+    several mocked responses match a request, it gets the first one that was
+    not served yet, so responses to the same request are served in the order
+    they were mocked.
 
     Parameters
     ----------
-    httpx_mock
-        The pytest-httpx fixture.
+    respx_router
+        The respx router of the pytest-httpx2 ``httpx2_mock`` fixture, which
+        mocks the requests that HTTPX2 clients make.
     """
 
-    def __init__(self, httpx_mock: HTTPXMock) -> None:
-        self._httpx_mock = httpx_mock
+    def __init__(self, respx_router: respx.Router) -> None:
+        self._responses: list[_MockedResponse] = []
+        self._requests: list[httpx.Request] = []
+        self._unexpected_requests: list[httpx.Request] = []
+        respx_router.route().mock(side_effect=self._respond)
+
+    async def _respond(self, request: httpx.Request) -> httpx.Response | None:
+        """Serve a mocked response to a request.
+
+        respx calls this for each request that an HTTPX2 client makes, to
+        GitHub or to any other host. If no mocked response is left for the
+        request, it is noted as unexpected and `None` is returned, which
+        makes respx fail the request with an `AssertionError`.
+        """
+        self._requests.append(request)
+        matching = [r for r in self._responses if r.matches(request)]
+        response = next((r for r in matching if not r.request_count), None)
+        if response is None and matching and matching[-1].is_reusable:
+            response = matching[-1]
+        if response is None:
+            self._unexpected_requests.append(request)
+            return None
+        response.request_count += 1
+        return await response.respond(request)
+
+    def _add_callback(
+        self,
+        respond: _Responder,
+        *,
+        method: str,
+        url: str,
+        match_params: dict[str, str] | None = None,
+        match_headers: dict[str, str] | None = None,
+        is_reusable: bool = False,
+        is_optional: bool = False,
+    ) -> None:
+        """Mock a response that a callback makes.
+
+        Parameters
+        ----------
+        respond
+            Called with the request to make its response, or to raise the
+            exception that the request fails with.
+        method
+            HTTP method of the requests the response is served to.
+        url
+            URL of those requests, without query parameters.
+        match_params
+            Query parameters of those requests. By default, the requests
+            must have no query parameters.
+        match_headers
+            Headers that those requests must have, among others.
+        is_reusable
+            Whether the response is served to any number of requests rather
+            than to one.
+        is_optional
+            Whether the test passes even if the response is not requested.
+        """
+        self._responses.append(
+            _MockedResponse(
+                method=method,
+                url=httpx.URL(url),
+                params=match_params or {},
+                headers=match_headers or {},
+                respond=respond,
+                is_reusable=is_reusable,
+                is_optional=is_optional,
+            )
+        )
+
+    def _add_response(
+        self,
+        *,
+        method: str,
+        url: str,
+        match_params: dict[str, str] | None = None,
+        match_headers: dict[str, str] | None = None,
+        status_code: int = 200,
+        headers: dict[str, str] | None = None,
+        json: Any = None,
+        text: str | None = None,
+        is_reusable: bool = False,
+        is_optional: bool = False,
+    ) -> None:
+        """Mock a response with a given status, headers and body.
+
+        Parameters
+        ----------
+        method
+            HTTP method of the requests the response is served to.
+        url
+            URL of those requests, without query parameters.
+        match_params
+            Query parameters of those requests. By default, the requests
+            must have no query parameters.
+        match_headers
+            Headers that those requests must have, among others.
+        status_code
+            HTTP status code of the response.
+        headers
+            Headers of the response.
+        json
+            Body of the response, to encode as JSON.
+        text
+            Body of the response, as text.
+        is_reusable
+            Whether the response is served to any number of requests rather
+            than to one.
+        is_optional
+            Whether the test passes even if the response is not requested.
+        """
+        json = copy.deepcopy(json)
+
+        async def respond(request: httpx.Request) -> httpx.Response:
+            return httpx.Response(
+                status_code, headers=headers, json=json, text=text
+            )
+
+        self._add_callback(
+            respond,
+            method=method,
+            url=url,
+            match_params=match_params,
+            match_headers=match_headers,
+            is_reusable=is_reusable,
+            is_optional=is_optional,
+        )
+
+    def _add_exception(
+        self, exception: Exception, *, method: str, url: str
+    ) -> None:
+        """Mock one request that fails with an exception.
+
+        Parameters
+        ----------
+        exception
+            The exception that the request raises in Semaphore, such as an
+            `httpx2.TransportError`.
+        method
+            HTTP method of the request.
+        url
+            URL of the request, which must have no query parameters.
+        """
+
+        async def respond(request: httpx.Request) -> httpx.Response:
+            raise exception
+
+        self._add_callback(respond, method=method, url=url)
+
+    def assert_all_expected(self) -> None:
+        """Check that Semaphore made the requests that the test mocked, and
+        no other request.
+
+        Raises
+        ------
+        AssertionError
+            Raised if a mocked response that is not optional was never
+            requested, or if a request was made that no mocked response
+            matched.
+        """
+        not_requested = [
+            f"- {r}"
+            for r in self._responses
+            if not r.is_optional and not r.request_count
+        ]
+        assert not not_requested, (
+            "The following GitHub responses are mocked but not requested:\n"
+            + "\n".join(not_requested)
+        )
+        unexpected = [
+            f"- {r.method} {r.url}" for r in self._unexpected_requests
+        ]
+        assert not unexpected, (
+            "The following requests were not expected:\n"
+            + "\n".join(unexpected)
+        )
 
     def mock_installations(
         self,
@@ -470,7 +724,7 @@ class GitHubMock:
         for number, page in enumerate(pages, start=1):
             match_params = {"page": str(number)} if number > 1 else None
             if number == failed_page:
-                self._httpx_mock.add_response(
+                self._add_response(
                     method="GET",
                     url=url,
                     match_params=match_params,
@@ -481,7 +735,7 @@ class GitHubMock:
             headers = {}
             if number < len(pages):
                 headers["Link"] = f'<{url}?page={number + 1}>; rel="next"'
-            self._httpx_mock.add_response(
+            self._add_response(
                 method="GET",
                 url=url,
                 match_params=match_params,
@@ -508,7 +762,7 @@ class GitHubMock:
             Number of requests that fail.
         """
         for _ in range(times):
-            self._httpx_mock.add_response(
+            self._add_response(
                 method="GET",
                 url=f"{GITHUB_API_URL}/app/installations",
                 status_code=status_code,
@@ -520,11 +774,11 @@ class GitHubMock:
         cannot reach GitHub.
 
         The next request for the first page of the listing raises
-        `httpx.ConnectError`, and it must be made. Mock the listing afterwards
+        `httpx2.ConnectError`, and it must be made. Mock the listing afterwards
         with `mock_installations` to serve it to the request after that.
         """
-        self._httpx_mock.add_exception(
-            httpx.ConnectError("Could not connect to GitHub"),
+        self._add_exception(
+            httpx2.ConnectError("Could not connect to GitHub"),
             method="GET",
             url=f"{GITHUB_API_URL}/app/installations",
         )
@@ -539,7 +793,7 @@ class GitHubMock:
         first requests, mock them with `mock_installation_token_error` before
         calling this.
         """
-        self._httpx_mock.add_response(
+        self._add_response(
             method="POST",
             url=(
                 f"{GITHUB_API_URL}/app/installations/{installation_id}"
@@ -577,7 +831,7 @@ class GitHubMock:
             Number of requests that fail.
         """
         for _ in range(times):
-            self._httpx_mock.add_response(
+            self._add_response(
                 method="POST",
                 url=(
                     f"{GITHUB_API_URL}/app/installations/{installation_id}"
@@ -622,7 +876,7 @@ class GitHubMock:
             headers = {}
             if number < len(pages):
                 headers["Link"] = f'<{url}?page={number + 1}>; rel="next"'
-            self._httpx_mock.add_response(
+            self._add_response(
                 method="GET",
                 url=url,
                 match_params={"page": str(number)} if number > 1 else None,
@@ -661,7 +915,7 @@ class GitHubMock:
         """
         token = get_installation_token(installation_id)
         for _ in range(times):
-            self._httpx_mock.add_response(
+            self._add_response(
                 method="GET",
                 url=f"{GITHUB_API_URL}/installation/repositories",
                 match_headers={"authorization": f"token {token}"},
@@ -690,16 +944,14 @@ class GitHubMock:
         """
         url = f"{GITHUB_API_URL}/repos/{repository['full_name']}"
         if held is None:
-            self._httpx_mock.add_response(
-                method="GET", url=url, json=repository
-            )
+            self._add_response(method="GET", url=url, json=repository)
             return
 
         async def respond(request: httpx.Request) -> httpx.Response:
             await held.hold()
             return httpx.Response(200, json=repository)
 
-        self._httpx_mock.add_callback(respond, method="GET", url=url)
+        self._add_callback(respond, method="GET", url=url)
 
     def mock_repository_error(
         self, *, status_code: int, repo: str = GITHUB_REPO
@@ -716,7 +968,7 @@ class GitHubMock:
         repo
             Full name (``owner/repo``) of the repository.
         """
-        self._httpx_mock.add_response(
+        self._add_response(
             method="GET",
             url=f"{GITHUB_API_URL}/repos/{repo}",
             status_code=status_code,
@@ -758,14 +1010,14 @@ class GitHubMock:
             },
         }
         if held is None:
-            self._httpx_mock.add_response(method="GET", url=url, json=body)
+            self._add_response(method="GET", url=url, json=body)
             return
 
         async def respond(request: httpx.Request) -> httpx.Response:
             await held.hold()
             return httpx.Response(200, json=body)
 
-        self._httpx_mock.add_callback(respond, method="GET", url=url)
+        self._add_callback(respond, method="GET", url=url)
 
     def mock_branch_head_error(
         self,
@@ -786,7 +1038,7 @@ class GitHubMock:
         repo
             Full name (``owner/repo``) of the repository.
         """
-        self._httpx_mock.add_response(
+        self._add_response(
             method="GET",
             url=f"{GITHUB_API_URL}/repos/{repo}/git/ref/heads/{branch}",
             status_code=status_code,
@@ -819,7 +1071,7 @@ class GitHubMock:
         optional
             Whether the test passes even if the directory is not requested.
         """
-        self._httpx_mock.add_response(
+        self._add_response(
             method="GET",
             url=f"{GITHUB_API_URL}/repos/{repo}/contents/{path}",
             match_params={"ref": ref} if ref is not None else None,
@@ -859,7 +1111,7 @@ class GitHubMock:
         optional
             Whether the test passes even if the file is not requested.
         """
-        self._httpx_mock.add_response(
+        self._add_response(
             method="GET",
             url=f"{GITHUB_API_URL}/repos/{repo}/contents/{path}",
             match_params={"ref": ref} if ref is not None else None,
@@ -902,7 +1154,7 @@ class GitHubMock:
             Number of requests that fail.
         """
         for _ in range(times):
-            self._httpx_mock.add_response(
+            self._add_response(
                 method="GET",
                 url=f"{GITHUB_API_URL}/repos/{repo}/contents/{path}",
                 match_params={"ref": ref} if ref is not None else None,
@@ -920,7 +1172,7 @@ class GitHubMock:
         """Mock requests for a file or directory that time out.
 
         Each of the next ``times`` requests for the file or directory, on the
-        default branch, raises `httpx.ReadTimeout`, and each must be made.
+        default branch, raises `httpx2.ReadTimeout`, and each must be made.
         Mock the file or directory afterwards to serve it to the request after
         those.
 
@@ -934,8 +1186,8 @@ class GitHubMock:
             Number of requests that time out.
         """
         for _ in range(times):
-            self._httpx_mock.add_exception(
-                httpx.ReadTimeout("Timed out reading from GitHub"),
+            self._add_exception(
+                httpx2.ReadTimeout("Timed out reading from GitHub"),
                 method="GET",
                 url=f"{GITHUB_API_URL}/repos/{repo}/contents/{path}",
             )
@@ -973,4 +1225,4 @@ class GitHubMock:
 
     def get_requests(self) -> list[httpx.Request]:
         """Return the requests made to the GitHub API."""
-        return self._httpx_mock.get_requests()
+        return list(self._requests)
