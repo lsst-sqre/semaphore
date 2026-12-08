@@ -7,6 +7,13 @@ Find changes for the upcoming release in the project's [changelog.d directory](h
 
 <!-- scriv-insert-here -->
 
+<a id='changelog-3.0.1'></a>
+## 3.0.1 (2026-12-08)
+
+### Other changes
+
+- Switch from HTTPX to HTTPX2 for requests to GitHub, following the same switch in Safir 16.0.0, which Semaphore now requires. HTTPX is no longer publicly maintained. HTTPX2 verifies TLS certificates against the operating system's trust store rather than the certifi bundle.
+
 <a id='changelog-3.0.0'></a>
 ## 3.0.0 (2026-12-03)
 
