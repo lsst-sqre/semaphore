@@ -53,9 +53,6 @@ jobs:
 
   docs:
     runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      id-token: write
     timeout-minutes: 10
 
     steps:
