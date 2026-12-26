@@ -24,6 +24,10 @@ env:
   release:
     types: [published]
 
+# Jobs get a read-only token by default. A job that needs more declares it.
+permissions:
+  contents: read
+
 jobs:
   test:
     runs-on: ubuntu-latest
@@ -31,6 +35,8 @@ jobs:
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Install uv
         uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
@@ -52,6 +58,8 @@ jobs:
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
         id: filter
@@ -80,6 +88,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
+          persist-credentials: false
 
       - name: Install uv
         uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
@@ -133,6 +142,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
+          persist-credentials: false
 
       - name: Install uv
         uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
@@ -154,7 +164,13 @@ jobs:
       group: docker
       queue: max
     needs: [test]
-    secrets: inherit
+    # The called workflow declares these permissions, so the caller has to
+    # grant all of them. packages: write pushes the image to ghcr.io.
+    permissions:
+      actions: write
+      contents: read
+      packages: write
+      statuses: read
     uses: lsst-sqre/multiplatform-build-and-push/.github/workflows/build.yaml@770543c84e2ce865d26e958c29542ea4a37d9c58 # v4.0.2
     with:
       images: ghcr.io/${{ github.repository }}
