@@ -15,6 +15,11 @@ update: update-deps init
 
 # Packages that we publish ourselves. "make update-deps" takes a new release
 # of these right away, without the seven-day wait.
+#
+# Another package can be exempt for a short time: add a
+# "UV_COOLDOWN_EXEMPT += <name>" line below this list, together with a pin in
+# pyproject.toml. "When the wait blocks a release you need" in README.md
+# describes the steps.
 UV_COOLDOWN_EXEMPT = documenteer safir safir-logging
 
 # Tag patterns for pre-releases, such as v4.0.0-alpha.8, 10.0.0b4, 1.0rc1 and

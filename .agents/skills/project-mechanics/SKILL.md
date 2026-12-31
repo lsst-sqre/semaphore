@@ -35,6 +35,9 @@ followed by a plain `uv lock`). The packages in `UV_COOLDOWN_EXEMPT` in
 the `Makefile`, which Rubin publishes, don't wait. Never set
 `exclude-newer` under `[tool.uv]` in `pyproject.toml`. To take a newer
 release of one package, run `uv lock --upgrade-package <name>`.
+If the wait blocks a release that is needed (`make update-deps` fails
+with "No solution found", or moves a package back), follow "When the
+wait blocks a release you need" in `README.md`.
 Dependabot's `uv` updates change `pyproject.toml` and `uv.lock` for the
 dependencies that `pyproject.toml` names, also after seven days.
 
