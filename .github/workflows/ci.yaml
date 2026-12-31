@@ -2,8 +2,12 @@ name: CI
 
 env:
   # Current supported uv version. The uv documentation recommends pinning
-  # this. The version should match the version used in .pre-commit-config.yaml
-  # and frozen in uv.lock. It is updated by make update-deps.
+  # this. "make update-deps" sets it, the uv image in the Dockerfile and the
+  # uv pin in uv.lock to the newest uv release that is at least seven days
+  # old, and moves the uv-lock hook in .pre-commit-config.yaml with the same
+  # wait. Dependabot can move the uv pin in uv.lock and the hook on its own;
+  # this value then stays behind until the next "make update-deps". No job
+  # compares the versions.
   UV_VERSION: "0.13.13"
 
 "on":
@@ -24,16 +28,22 @@ env:
   release:
     types: [published]
 
+# Jobs get a read-only token by default. A job that needs more declares it.
+permissions:
+  contents: read
+
 jobs:
   test:
     runs-on: ubuntu-latest
     timeout-minutes: 10
 
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
       - name: Install uv
-        uses: astral-sh/setup-uv@v10.4.2
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           version: ${{ env.UV_VERSION }}
 
@@ -51,9 +61,11 @@ jobs:
       docs-specific: ${{ steps.filter.outputs.docs-specific }}
 
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
 
-      - uses: dorny/paths-filter@v4
+      - uses: dorny/paths-filter@ceb8a2b8f2d89434be7ff52d3de7ec3738c5cc9d # v4.0.3
         id: filter
         with:
           filters: |
@@ -62,12 +74,11 @@ jobs:
             docs-specific:
               - "docs/**"
 
+  # Builds the documentation and hands the HTML to the docs-upload job as an
+  # artifact. This job runs the Sphinx build, so it holds only a read-only
+  # token.
   docs:
     runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      id-token: write
-      pull-requests: write
     timeout-minutes: 15
 
     needs: changes
@@ -77,12 +88,13 @@ jobs:
       || (github.event_name == 'release' && github.event.action == 'published')
 
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
+          persist-credentials: false
 
       - name: Install uv
-        uses: astral-sh/setup-uv@v10.4.2
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           version: ${{ env.UV_VERSION }}
 
@@ -96,46 +108,73 @@ jobs:
         env:
           OOK_TOKEN: ${{ secrets.OOK_TOKEN }}
 
-      # Upload docs:
-      # - on pushes to main if *any* documentation content might have changed
-      # - on workflow dispatches
-      # - on pushes to tickets/ branches if docs/ directory content changed
+      - name: Store the built documentation
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: docs
+          path: docs/_build/html
+          if-no-files-found: error
+          retention-days: 7
+
+  # Uploads the HTML built by the docs job. This job checks out nothing and
+  # runs no project code: it only downloads the artifact and uploads it.
+  #
+  # Upload docs:
+  # - on pushes to main if *any* documentation content might have changed
+  # - on published releases and workflow dispatches
+  # - on pull requests from tickets/ branches if docs/ directory content
+  #   changed
+  docs-upload:
+    name: Upload docs
+    runs-on: ubuntu-latest
+    permissions:
+      id-token: write # authenticates the upload to Docverse
+      pull-requests: write # comments on the pull request with edition links
+    timeout-minutes: 15
+
+    needs: [changes, docs]
+    if: >-
+      (github.event_name == 'push' && github.ref_name == 'main')
+      || (github.event_name == 'release'
+          && github.event.action == 'published')
+      || (github.event_name == 'merge_group')
+      || (github.event_name == 'workflow_dispatch')
+      || (github.event_name == 'pull_request'
+          && (startsWith(github.head_ref, 'tickets/')
+              || startsWith(github.head_ref, 't/'))
+          && needs.changes.outputs.docs-specific == 'true')
+
+    steps:
+      - name: Download the built documentation
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: docs
+          path: docs/_build/html
+
       - name: Upload to Docverse
-        uses: lsst-sqre/docverse-upload@v2
+        uses: lsst-sqre/docverse-upload@571dda5f75c48a0c3120be55a62c47e51ba9a987 # v2.0.0
         with:
           org: rubin
           project: "semaphore"
           dir: "docs/_build/html"
           github-token: ${{ github.token }}
           comment-on-pr: "true"
-        if: >-
-          (github.event_name == 'push' && github.ref_name == 'main')
-          || (github.event_name == 'release'
-              && github.event.action == 'published')
-          || (github.event_name == 'merge_group')
-          || (github.event_name == 'workflow_dispatch')
-          || (github.event_name == 'pull_request'
-              && (startsWith(github.head_ref, 'tickets/')
-                  || startsWith(github.head_ref, 't/'))
-              && needs.changes.outputs.docs-specific == 'true')
 
   linkcheck:
     runs-on: ubuntu-latest
-    permissions:
-      contents: read
-      id-token: write
     timeout-minutes: 15
 
     needs: changes
     if: ${{ needs.changes.outputs.docs == 'true' }}
 
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
+          persist-credentials: false
 
       - name: Install uv
-        uses: astral-sh/setup-uv@v10.4.2
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           version: ${{ env.UV_VERSION }}
 
@@ -154,8 +193,14 @@ jobs:
       group: docker
       queue: max
     needs: [test]
-    secrets: inherit
-    uses: lsst-sqre/multiplatform-build-and-push/.github/workflows/build.yaml@v4
+    # The called workflow declares these permissions, so the caller has to
+    # grant all of them. packages: write pushes the image to ghcr.io.
+    permissions:
+      actions: write
+      contents: read
+      packages: write
+      statuses: read
+    uses: lsst-sqre/multiplatform-build-and-push/.github/workflows/build.yaml@770543c84e2ce865d26e958c29542ea4a37d9c58 # v4.0.2
     with:
       images: ghcr.io/${{ github.repository }}
       # Always build so the required `build / manifest` check reports on

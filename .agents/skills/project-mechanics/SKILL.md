@@ -22,6 +22,25 @@ testcontainers, so a Docker daemon must be running.
 - `lint_touched`: `uv run --only-group=lint prek run --files {files}`
 - `lint_all`: `uv run --only-group=nox nox -s lint`
 
+Each hook repository in `.pre-commit-config.yaml` is pinned to a commit
+SHA with a `# frozen: <tag>` comment. Update the pins only with
+`make update-deps` (`prek autoupdate --freeze --cooldown-days 7`, with
+the `--exclude-tag` patterns in `PREK_EXCLUDE_TAGS` that skip
+pre-release tags). Never run a plain `prek autoupdate`, which puts tags
+back and takes pre-releases.
+
+`make update-deps` also updates `uv.lock`, to the newest releases that
+are at least seven days old (`uv lock --upgrade --exclude-newer "7 days"`
+followed by a plain `uv lock`). The packages in `UV_COOLDOWN_EXEMPT` in
+the `Makefile`, which Rubin publishes, don't wait. Never set
+`exclude-newer` under `[tool.uv]` in `pyproject.toml`. To take a newer
+release of one package, run `uv lock --upgrade-package <name>`.
+If the wait blocks a release that is needed (`make update-deps` fails
+with "No solution found", or moves a package back), follow "When the
+wait blocks a release you need" in `README.md`.
+Dependabot's `uv` updates change `pyproject.toml` and `uv.lock` for the
+dependencies that `pyproject.toml` names, also after seven days.
+
 ## Typing
 
 - `typing`: `uv run --only-group=nox nox -s typing`
