@@ -2,11 +2,12 @@ name: CI
 
 env:
   # Current supported uv version. The uv documentation recommends pinning
-  # this. It is updated by make update-deps, to the uv release that the
-  # command locks in uv.lock. The uv-lock hook in .pre-commit-config.yaml
-  # installs its own uv, which can be another release: make update-deps moves
-  # the hook only to a release that is seven days old, and Dependabot updates
-  # the hook separately.
+  # this. "make update-deps" sets it, the uv image in the Dockerfile and the
+  # uv pin in uv.lock to the newest uv release that is at least seven days
+  # old, and moves the uv-lock hook in .pre-commit-config.yaml with the same
+  # wait. Dependabot can move the uv pin in uv.lock and the hook on its own;
+  # this value then stays behind until the next "make update-deps". No job
+  # compares the versions.
   UV_VERSION: "0.13.13"
 
 "on":
