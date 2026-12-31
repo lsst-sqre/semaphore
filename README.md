@@ -41,14 +41,24 @@ A pinned hook still installs its tool from PyPI.
 
 ### Dependency updates
 
-`make update-deps` also updates every package in `uv.lock` to its newest release, and sets `UV_VERSION` in the workflows and the uv image in the `Dockerfile` to the newest uv release.
-Only the hooks wait seven days, so the `uv-lock` hook can be on an older uv release than `UV_VERSION`.
-The Periodic CI workflow runs `make update-deps` before its weekly tests and doesn't commit the result.
+`make update-deps` also updates every package in `uv.lock`, and sets `UV_VERSION` in the workflows and the uv image in the `Dockerfile` to the uv release that `uv.lock` then pins.
+Like the hooks, the packages and uv itself move to the newest release that is at least seven days old.
+The packages that Rubin Observatory publishes are exempt from this wait, so the command takes their newest release.
+They are listed in the `UV_COOLDOWN_EXEMPT` variable in the `Makefile`: documenteer, safir, and safir-logging.
+To exempt another package, add its name to that variable.
+
+Because of the wait, a package whose locked release is less than seven days old moves back to an older release when you run `make update-deps`, unless the package is exempt.
+This can happen to a release that a Dependabot security update has just locked.
+To take the newer release of that package again, run `uv lock --upgrade-package <name>` after `make update-deps`.
+Don't set `exclude-newer` under `[tool.uv]` in `pyproject.toml` to get the same wait: that setting also applies to every `uv sync` and to Dependabot's own uv runs.
+
+The Periodic CI workflow runs `make update-deps` before its weekly tests and doesn't commit the result, so it tests the releases that are past the wait.
 
 Dependabot opens a grouped pull request each month for each of:
 
 - the GitHub Actions;
 - the Docker base image;
+- the dependencies that `pyproject.toml` names, which it updates together with `uv.lock` (the `uv` updates);
 - the hooks in `.pre-commit-config.yaml`, where it updates the commit and the comment of each pin together (the `pre-commit` updates).
 
 Each of these updates waits seven days before it takes a release.
@@ -56,11 +66,11 @@ Dependabot security updates don't wait.
 
 Dependabot doesn't update these:
 
-- The Python packages in `pyproject.toml` and `uv.lock`.
-  They change with `make update-deps` or with a Dependabot security update.
+- A package that is only in `uv.lock`, and not named in `pyproject.toml`.
+  It changes with `make update-deps` or with a Dependabot security update.
 - `UV_VERSION` in the workflows and the uv image in the `Dockerfile`.
-  A `pre-commit` update can move the `uv-lock` hook to a newer uv release than these.
-  Nothing compares the versions.
+  A Dependabot pull request can raise the `uv` pin in `uv.lock`, or the version of the `uv-lock` hook, past the uv version that the workflows install.
+  Nothing compares these versions, and the next `make update-deps` updates all of them.
 
 ## Future plans
 

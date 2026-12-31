@@ -29,6 +29,15 @@ the `--exclude-tag` patterns in `PREK_EXCLUDE_TAGS` that skip
 pre-release tags). Never run a plain `prek autoupdate`, which puts tags
 back and takes pre-releases.
 
+`make update-deps` also updates `uv.lock`, to the newest releases that
+are at least seven days old (`uv lock --upgrade --exclude-newer "7 days"`
+followed by a plain `uv lock`). The packages in `UV_COOLDOWN_EXEMPT` in
+the `Makefile`, which Rubin publishes, don't wait. Never set
+`exclude-newer` under `[tool.uv]` in `pyproject.toml`. To take a newer
+release of one package, run `uv lock --upgrade-package <name>`.
+Dependabot's `uv` updates change `pyproject.toml` and `uv.lock` for the
+dependencies that `pyproject.toml` names, also after seven days.
+
 ## Typing
 
 - `typing`: `uv run --only-group=nox nox -s typing`

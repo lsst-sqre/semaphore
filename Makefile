@@ -3,7 +3,7 @@ help:
 	@echo "Make targets for Semaphore"
 	@echo "make init - Set up dev environment"
 	@echo "make update - Update pinned dependencies and run make init"
-	@echo "make update-deps - Update pinned dependencies and hooks (hooks: tags at least 7 days old)"
+	@echo "make update-deps - Update pinned dependencies and hooks (releases at least 7 days old)"
 
 .PHONY: init
 init:
