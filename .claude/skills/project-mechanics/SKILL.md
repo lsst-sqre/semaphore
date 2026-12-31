@@ -22,6 +22,13 @@ testcontainers, so a Docker daemon must be running.
 - `lint_touched`: `uv run --only-group=lint prek run --files {files}`
 - `lint_all`: `uv run --only-group=nox nox -s lint`
 
+Each hook repository in `.pre-commit-config.yaml` is pinned to a commit
+SHA with a `# frozen: <tag>` comment. Update the pins only with
+`make update-deps` (`prek autoupdate --freeze --cooldown-days 7`, with
+the `--exclude-tag` patterns in `PREK_EXCLUDE_TAGS` that skip
+pre-release tags). Never run a plain `prek autoupdate`, which puts tags
+back and takes pre-releases.
+
 ## Typing
 
 - `typing`: `uv run --only-group=nox nox -s typing`
